@@ -14,6 +14,9 @@ export default class MatchboxInstance extends InstanceBase {
 		super(internal)
 		this.state = {} // last values read from the box (video + audio + preset names), keyed by control name
 		this.presetNames = {} // { 0: '720P', 1: '1080i', ... }
+		this.ref = {} // live reference/genlock status text from the Genlock page
+		this.armed = null // { slot, timer } while a two-press preset recall is waiting for its second press
+		this.savedTones = null // the 16 channel tones from before "All CH 1K" was switched on
 		this.pollTimer = null
 		this.polling = false
 		this.pollCount = 0
@@ -30,6 +33,7 @@ export default class MatchboxInstance extends InstanceBase {
 	}
 
 	async destroy() {
+		this.disarm()
 		this.stop()
 	}
 
@@ -77,25 +81,29 @@ export default class MatchboxInstance extends InstanceBase {
 
 	/**
 	 * Read the box and update feedbacks/variables. Skips if a poll is already running.
-	 * Video and Audio are read every poll; preset names every 5th poll (they rarely change).
+	 * Video, Audio and reference status are read every poll.
+	 * Preset names and genlock settings every 5th poll (they rarely change).
 	 */
-	async poll(forcePresets = false) {
+	async poll(forceSlow = false) {
 		if (!this.client || this.polling) return
 		this.polling = true
 		try {
-			const readPresets = forcePresets || this.pollCount % 5 === 0
-			const [video, audio, presets] = await Promise.all([
+			const slow = forceSlow || this.pollCount % 5 === 0
+			const [video, audio, ref, presets, genlock] = await Promise.all([
 				this.client.readPage('video'),
 				this.client.readPage('audio'),
-				readPresets ? this.client.readPage('presets') : null,
+				this.client.readStatus('genlock'),
+				slow ? this.client.readPage('presets') : null,
+				slow ? this.client.readPage('genlock') : null,
 			])
 			if (Object.keys(video).length === 0) throw new Error('Reply did not look like a MatchBox status page')
 			this.pollCount++
 
-			this.state = { ...this.state, ...video, ...audio, ...(presets ?? {}) }
+			this.state = { ...this.state, ...video, ...audio, ...(presets ?? {}), ...(genlock ?? {}) }
+			this.ref = ref
 			if (presets) this.applyPresetNames(presets)
 
-			this.setVariableValues(buildVariableValues(this.state, this.presetNames))
+			this.updateVariables()
 			this.checkFeedbacks(...FEEDBACK_IDS)
 			if (this.lastError !== null) this.log('info', 'Connected to MatchBox')
 			this.lastError = null
@@ -108,6 +116,39 @@ export default class MatchboxInstance extends InstanceBase {
 		} finally {
 			this.polling = false
 		}
+	}
+
+	updateVariables() {
+		this.setVariableValues(buildVariableValues(this.state, this.presetNames, this.ref, this.armed?.slot))
+	}
+
+	/**
+	 * Two-press preset recall: the first press arms a slot, a second press on the same slot within
+	 * `timeoutSec` recalls it. Pressing a different slot moves the arm to that slot.
+	 */
+	async armOrFirePreset(slot, timeoutSec = 3) {
+		slot = String(slot)
+		if (this.armed?.slot === slot) {
+			this.disarm()
+			await this.run(`Recall preset ${Number(slot) + 1}`, (c) => c.loadPreset(slot))
+			return
+		}
+		this.disarm()
+		this.armed = {
+			slot,
+			timer: setTimeout(() => this.disarm(), Math.max(1, Number(timeoutSec) || 3) * 1000),
+		}
+		this.log('info', `Preset ${Number(slot) + 1} armed, press again within ${timeoutSec}s to recall`)
+		this.checkFeedbacks('preset_armed')
+		this.updateVariables()
+	}
+
+	disarm() {
+		if (!this.armed) return
+		clearTimeout(this.armed.timer)
+		this.armed = null
+		this.checkFeedbacks('preset_armed')
+		this.updateVariables()
 	}
 
 	/** When preset labels change on the box, refresh the dropdowns and preset buttons */

@@ -64,6 +64,25 @@ export function UpdateActions(self) {
 			},
 		},
 
+		preset_recall_safe: {
+			name: 'Preset: recall with two-press safety',
+			description:
+				'First press arms the preset (button turns amber), a second press within the timeout recalls it. Pressing another preset moves the arm.',
+			options: [
+				presetSlotOpt,
+				{ id: 'timeout', type: 'number', label: 'Second press within (seconds)', default: 3, min: 1, max: 30 },
+			],
+			callback: async ({ options }) => {
+				await self.armOrFirePreset(options.slot, options.timeout)
+			},
+		},
+
+		preset_disarm: {
+			name: 'Preset: cancel armed recall',
+			options: [],
+			callback: () => self.disarm(),
+		},
+
 		preset_store: {
 			name: 'Preset: store current settings (overwrites)',
 			description: 'Saves how the box is set up right now into a preset slot, replacing what was there.',
@@ -236,6 +255,29 @@ export function UpdateActions(self) {
 				for (let c = from; c <= to; c++) {
 					const tone = options.tone === 'glits' ? GLITS_LAYOUT[c - 1] : options.tone
 					await self.sendAudio(`toneSequence${c - 1}`, tone, false)
+				}
+				self.poll()
+			},
+		},
+
+		audio_1k_toggle: {
+			name: 'Audio: all channels CONT 1K toggle',
+			description:
+				'Puts all 16 channels on CONT 1K. Pressed again, puts back the tones they had before. If the module restarted in between, it puts back the GLITS layout (ch1 GLITS A-L ... ch16 GLITS H-R).',
+			options: [],
+			callback: async () => {
+				const tones = Array.from({ length: 16 }, (_, c) => self.state[`toneSequence${c}`])
+				const all1k = tones.every((t) => t === '28')
+				let target
+				if (all1k) {
+					target = self.savedTones ?? GLITS_LAYOUT
+					self.savedTones = null
+				} else {
+					self.savedTones = tones.map((t, c) => t ?? GLITS_LAYOUT[c])
+					target = Array(16).fill('28')
+				}
+				for (let c = 0; c < 16; c++) {
+					if (tones[c] !== target[c]) await self.sendAudio(`toneSequence${c}`, target[c], false)
 				}
 				self.poll()
 			},

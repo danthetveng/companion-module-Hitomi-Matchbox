@@ -7,6 +7,7 @@ import {
 	TONE_LEVELS,
 	TONE_LENGTHS,
 	PRESET_SLOTS,
+	GENLOCK_SOURCES,
 	labelFor,
 } from './choices.js'
 
@@ -24,6 +25,15 @@ export function UpdateVariableDefinitions(self) {
 		audio_ident_stagger: { name: 'Audio ident stagger (On/Off)' },
 		tone_level: { name: 'Tone level' },
 		tone_length: { name: 'Tone length' },
+		ref_output_status: { name: 'Ref output status (e.g. "Locked to genlock source")' },
+		ref_locked: { name: 'Ref locked (Yes/No)' },
+		ref_module: { name: 'Module reference format detected' },
+		ref_module_status: { name: 'Module reference check (e.g. "Compatible source detected")' },
+		ref_frame: { name: 'Frame reference format detected' },
+		ref_frame_status: { name: 'Frame reference check' },
+		genlock_source: { name: 'Genlock source' },
+		genlock_fail_mode: { name: 'Genlock fail mode' },
+		preset_armed: { name: 'Preset armed for recall (name, or empty)' },
 	}
 	for (const o of OUT) {
 		defs[`pattern_${o}`] = { name: `Output ${o} pattern` }
@@ -41,7 +51,7 @@ export function UpdateVariableDefinitions(self) {
 }
 
 /** Turn the raw state from the box into friendly variable values */
-export function buildVariableValues(state, presetNames = {}) {
+export function buildVariableValues(state, presetNames = {}, ref = {}, armedSlot = null) {
 	const values = {
 		output_format: labelFor(FORMATS, state.opFormat4K),
 		circle: labelFor(CIRCLE, state.circleEna),
@@ -50,6 +60,18 @@ export function buildVariableValues(state, presetNames = {}) {
 		audio_ident_stagger: onOff(state.identStagger),
 		tone_level: labelFor(TONE_LEVELS, state.toneLevel),
 		tone_length: labelFor(TONE_LENGTHS, state.toneLength),
+		ref_output_status: ref.refOutputStatus ?? '',
+		ref_locked: isRefLocked(ref) ? 'Yes' : 'No',
+		ref_module: ref.refStatus ?? '',
+		ref_module_status: ref['refCompatiblehover.title'] ?? '',
+		ref_frame: ref.refStatusFrame ?? '',
+		ref_frame_status: ref['refFrameCompatiblehover.title'] ?? '',
+		genlock_source: labelFor(GENLOCK_SOURCES, state.refSource),
+		genlock_fail_mode: labelFor(GENLOCK_SOURCES, state.refFailMode),
+		preset_armed:
+			armedSlot === null || armedSlot === undefined
+				? ''
+				: `P${Number(armedSlot) + 1}${presetNames[armedSlot] ? ` ${presetNames[armedSlot]}` : ''}`,
 	}
 	for (const o of OUT) {
 		values[`pattern_${o}`] = labelFor(PATTERNS, state[`vidPatternCh${o}`])
@@ -64,4 +86,12 @@ export function buildVariableValues(state, presetNames = {}) {
 	for (const i of [1, 2, 3, 4]) values[`intro_${i}`] = state[`identIntro${i}`] ?? ''
 	for (let p = 0; p < PRESET_SLOTS; p++) values[`preset_${p + 1}_name`] = presetNames[p] ?? ''
 	return values
+}
+
+/**
+ * The box shows "Locked to genlock source" when it is locked.
+ * Anything that doesn't start with "Locked" (freerun, lost, unknown, blank) counts as not locked.
+ */
+export function isRefLocked(ref = {}) {
+	return /^locked/i.test(ref.refOutputStatus ?? '')
 }

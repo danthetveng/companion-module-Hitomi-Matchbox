@@ -197,3 +197,12 @@ export function presetChoices(names = {}) {
 		return { id: String(i), label: name ? `Preset ${i + 1}: ${name}` : `Preset ${i + 1}` }
 	})
 }
+
+// ---- Genlock page (read-only in this module) ----
+
+export const GENLOCK_SOURCES = list([
+	[0, 'Freerun'],
+	[1, 'Ref'],
+	[4, 'Ref (Frame)'],
+	[2, 'SDI'],
+])

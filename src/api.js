@@ -7,7 +7,8 @@
 //   Preset name:    func=controlChange&name=presetSetup&value=<text>&vControl=presetName$<slot>
 //   Preset recall:  func=preset&op=load&presetID=<0-7>
 //   Preset store:   func=preset&op=store&presetID=<0-7>
-//   Read a page:    func=updateStatus&menuName=<video|audio|presets>&oldCount=0
+//   Read a page:    func=updateStatus&menuName=<video|audio|presets|genlock>&oldCount=0
+//   Live status:    func=statusPoll&menuName=genlock   (reference / lock status text)
 //
 // The "read a page" reply is JavaScript the web page runs, with lines like
 //   document.getElementById('videoGeneration:vidPatternCh1').value = 1;
@@ -94,6 +95,44 @@ export class MatchboxClient {
 		])
 		return parseState(text)
 	}
+
+	/**
+	 * Read a page's live status (text the web page shows, e.g. "Locked to genlock source").
+	 * Returns { refOutputStatus: 'Locked to genlock source', refStatus: '525i29', 'refCompatiblehover.title': '...', ... }
+	 */
+	async readStatus(menu) {
+		const text = await this.#get([
+			['func', 'statusPoll', true],
+			['menuName', menu, true],
+		])
+		return parseStatus(text)
+	}
+}
+
+const STATUS_RE = /getElementById\(\s*['"]([^'"]+)['"]\s*\)\.(innerHTML|title)\s*=\s*(?:'([^']*)'|"([^"]*)"|([^;\n]*))/g
+
+/** Turn HTML like "&#10004;" or "Ref&nbsp;OK" into plain text */
+function htmlToText(html) {
+	return html
+		.replace(/<[^>]*>/g, ' ')
+		.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+		.replace(/&nbsp;/g, ' ')
+		.replace(/&amp;/g, '&')
+		.replace(/&lt;/g, '<')
+		.replace(/&gt;/g, '>')
+		.replace(/\s+/g, ' ')
+		.trim()
+}
+
+/** Text shown on the page: innerHTML is keyed by element name, title by "name.title" */
+export function parseStatus(text) {
+	const status = {}
+	for (const m of text.matchAll(STATUS_RE)) {
+		const id = m[1].includes(':') ? m[1].split(':').pop() : m[1]
+		const value = htmlToText(m[3] ?? m[4] ?? m[5] ?? '')
+		status[m[2] === 'title' ? `${id}.title` : id] = value
+	}
+	return status
 }
 
 /**

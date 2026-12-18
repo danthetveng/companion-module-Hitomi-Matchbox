@@ -10,7 +10,10 @@ import {
 	TONES,
 	TONE_LEVELS,
 	TONE_LENGTHS,
+	GENLOCK_SOURCES,
+	presetChoices,
 } from './choices.js'
+import { isRefLocked } from './variables.js'
 
 const outputOpt = { id: 'output', type: 'dropdown', label: 'Output', choices: OUTPUTS, default: '1' }
 const lineOpt = { id: 'line', type: 'dropdown', label: 'Ident line', choices: IDENT_LINES, default: '0' }
@@ -33,6 +36,11 @@ export const FEEDBACK_IDS = [
 	'audio_channel_tone_is',
 	'audio_all_tone_is',
 	'audio_channel_group_is',
+	'audio_1k_on',
+	'preset_armed',
+	'ref_locked',
+	'ref_compatible',
+	'genlock_source_is',
 ]
 
 export function UpdateFeedbacks(self) {
@@ -133,6 +141,80 @@ export function UpdateFeedbacks(self) {
 				for (let c = 0; c < 16; c++) if (self.state[`toneSequence${c}`] !== String(options.tone)) return false
 				return true
 			},
+		},
+
+		audio_1k_on: {
+			name: 'Audio: all channels on CONT 1K (toggle is on)',
+			type: 'boolean',
+			defaultStyle: { bgcolor: 0xcc0000, color: 0xffffff },
+			options: [],
+			callback: () => {
+				for (let c = 0; c < 16; c++) if (self.state[`toneSequence${c}`] !== '28') return false
+				return true
+			},
+		},
+
+		// ---------------- Presets ----------------
+		preset_armed: {
+			name: 'Preset: armed (waiting for second press)',
+			description: 'Leave on "Any preset" to light up when any slot is armed',
+			type: 'boolean',
+			defaultStyle: { bgcolor: 0xffaa00, color: 0x000000 },
+			options: [
+				{
+					id: 'slot',
+					type: 'dropdown',
+					label: 'Preset',
+					choices: [{ id: 'any', label: 'Any preset' }, ...presetChoices(self.presetNames)],
+					default: 'any',
+				},
+			],
+			callback: ({ options }) => {
+				if (!self.armed) return false
+				return options.slot === 'any' || self.armed.slot === String(options.slot)
+			},
+		},
+
+		// ---------------- Reference / genlock ----------------
+		ref_locked: {
+			name: 'Reference: locked',
+			description:
+				'True when Ref Output Status says "Locked to genlock source". Tick "Invert" to light on loss of lock.',
+			type: 'boolean',
+			defaultStyle: { bgcolor: 0x009900, color: 0xffffff },
+			options: [],
+			callback: () => isRefLocked(self.ref),
+		},
+
+		ref_compatible: {
+			name: 'Reference: compatible source detected',
+			type: 'boolean',
+			defaultStyle: { bgcolor: 0x009900, color: 0xffffff },
+			options: [
+				{
+					id: 'which',
+					type: 'dropdown',
+					label: 'Reference input',
+					choices: [
+						{ id: 'module', label: 'Module reference' },
+						{ id: 'frame', label: 'Frame reference' },
+					],
+					default: 'module',
+				},
+			],
+			callback: ({ options }) => {
+				const title =
+					options.which === 'frame' ? self.ref['refFrameCompatiblehover.title'] : self.ref['refCompatiblehover.title']
+				return /^compatible/i.test(title ?? '')
+			},
+		},
+
+		genlock_source_is: {
+			name: 'Reference: genlock source is',
+			type: 'boolean',
+			defaultStyle: activeStyle,
+			options: [{ id: 'source', type: 'dropdown', label: 'Source', choices: GENLOCK_SOURCES, default: '1' }],
+			callback: ({ options }) => self.state.refSource === String(options.source),
 		},
 
 		audio_channel_group_is: {

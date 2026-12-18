@@ -37,6 +37,8 @@ for (let c = 0; c < 16; c++) {
 }
 const presetNames = ['720P', '1080i', '1080P SDR', '1080P HDR', '', '', '', '']
 const presetStore = { 0: { vidPatternCh1: '1' } } // what recalling preset 1 changes
+const genlock = { refSource: '1', refFailMode: '4' }
+const ref = { locked: true }
 const requests = []
 
 const line = (id, v) => `document.getElementById('${id}').value = '${v}';`
@@ -48,7 +50,23 @@ const pages = {
 		...groups.map((g, c) => `document.getElementById('identGrpSel${c}$${g}').checked = true;`),
 	],
 	presets: () => presetNames.map((n, i) => line(`presetSetup:presetName$${i}`, n)),
+	genlock: () => [
+		`document.getElementById('genlockTiming:hTiming$22').value = '0';`,
+		`document.getElementById('genlockTiming:opFormat4K').innerHTML = '1080p59';`,
+		...Object.entries(genlock).map(([k, v]) => line(`genlockControl:${k}`, v)),
+	],
 }
+// Same shape as the real statusPoll reply for the Genlock page
+const genlockStatus = () =>
+	[
+		`document.getElementById('genlockRefSrc:refStatus').innerHTML = '${ref.locked ? '525i29' : 'Unknown'}';`,
+		`document.getElementById('genlockRefSrc:refStatusFrame').innerHTML = 'Unknown';`,
+		`document.getElementById('genlockRefSrc:refCompatible').style.backgroundColor = '#29B6FF';`,
+		`document.getElementById('genlockRefSrc:refCompatiblehover').title = '${ref.locked ? 'Compatible source detected' : 'No reference detected'}';`,
+		`document.getElementById('genlockRefSrc:refCompatiblehover').innerHTML = '&#10004;';`,
+		`document.getElementById('genlockRefSrc:refFrameCompatiblehover').title = '';`,
+		`document.getElementById('genlockControl:refOutputStatus').innerHTML = '${ref.locked ? 'Locked to genlock source' : 'Freerun - no genlock source'}';`,
+	].join('\n')
 
 const server = http.createServer((req, res) => {
 	const url = new URL(req.url, 'http://x')
@@ -65,6 +83,7 @@ const server = http.createServer((req, res) => {
 	if (q.func === 'preset' && q.op === 'load') Object.assign(video, presetStore[q.presetID] ?? {})
 	if (q.func === 'preset' && q.op === 'store') presetStore[q.presetID] = { ...video }
 	if (q.func === 'updateStatus') return res.end(pages[q.menuName]().join('\n'))
+	if (q.func === 'statusPoll' && q.menuName === 'genlock') return res.end(genlockStatus())
 	res.end('')
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
@@ -263,6 +282,91 @@ await check('raw control on either page', async () => {
 	assert.equal(audio.toneLength, '2')
 	await run('set_raw', { page: 'video', control: 'vidEdgeMarksCh1', value: '1' })
 	assert.equal(video.vidEdgeMarksCh1, '1')
+})
+
+// ---- v0.3: two-press preset, 1K toggle, reference status ----
+await check('two-press preset: first press arms, second press recalls', async () => {
+	const loads = () => requests.filter((r) => r.includes('op=load')).length
+	const before = loads()
+	await run('preset_recall_safe', { slot: '1', timeout: 3 })
+	assert.equal(loads(), before, 'first press must not recall')
+	assert.equal(fb('preset_armed', { slot: '1' }), true)
+	assert.equal(fb('preset_armed', { slot: 'any' }), true)
+	assert.equal(self.vars.preset_armed, 'P2 1080i')
+	await run('preset_recall_safe', { slot: '1', timeout: 3 })
+	assert.equal(loads(), before + 1)
+	assert.equal(lastReq('op=load'), '/cgi-bin/mbServerSide.ccgi?func=preset&op=load&presetID=1')
+	assert.equal(fb('preset_armed', { slot: 'any' }), false)
+	assert.equal(self.vars.preset_armed, '')
+})
+await check('two-press preset: pressing another slot moves the arm, cancel disarms', async () => {
+	const loads = () => requests.filter((r) => r.includes('op=load')).length
+	const before = loads()
+	await run('preset_recall_safe', { slot: '0', timeout: 3 })
+	await run('preset_recall_safe', { slot: '2', timeout: 3 })
+	assert.equal(loads(), before)
+	assert.equal(fb('preset_armed', { slot: '2' }), true)
+	assert.equal(fb('preset_armed', { slot: '0' }), false)
+	await run('preset_disarm', {})
+	assert.equal(fb('preset_armed', { slot: 'any' }), false)
+	await run('preset_recall_safe', { slot: '2', timeout: 3 })
+	assert.equal(loads(), before, 'after cancel the next press only arms again')
+	self.disarm()
+})
+await check('two-press preset: arm times out', async () => {
+	await run('preset_recall_safe', { slot: '3', timeout: 1 })
+	assert.equal(fb('preset_armed', { slot: '3' }), true)
+	await new Promise((r) => setTimeout(r, 1100))
+	assert.equal(fb('preset_armed', { slot: 'any' }), false)
+})
+await check('1K toggle: on, then back to the exact tones from before', async () => {
+	await run('audio_channel_tone', { channel: '5', tone: '2' }) // make the layout non-standard
+	const before = Array.from({ length: 16 }, (_, c) => audio[`toneSequence${c}`])
+	await run('audio_1k_toggle', {})
+	assert.ok(
+		Object.keys(audio)
+			.filter((k) => k.startsWith('toneSequence'))
+			.every((k) => audio[k] === '28'),
+	)
+	assert.equal(fb('audio_1k_on'), true)
+	await run('audio_1k_toggle', {})
+	assert.deepEqual(
+		Array.from({ length: 16 }, (_, c) => audio[`toneSequence${c}`]),
+		before,
+	)
+	assert.equal(fb('audio_1k_on'), false)
+})
+await check('1K toggle: falls back to the GLITS layout if nothing was saved', async () => {
+	for (let c = 0; c < 16; c++) audio[`toneSequence${c}`] = '28'
+	self.savedTones = null
+	await self.poll()
+	await run('audio_1k_toggle', {})
+	assert.equal(audio.toneSequence0, '12')
+	assert.equal(audio.toneSequence15, '27')
+})
+await check('reference status: locked', async () => {
+	await self.poll(true)
+	assert.equal(fb('ref_locked'), true)
+	assert.equal(fb('ref_compatible', { which: 'module' }), true)
+	assert.equal(fb('ref_compatible', { which: 'frame' }), false)
+	assert.equal(fb('genlock_source_is', { source: '1' }), true)
+	assert.equal(self.vars.ref_output_status, 'Locked to genlock source')
+	assert.equal(self.vars.ref_locked, 'Yes')
+	assert.equal(self.vars.ref_module, '525i29')
+	assert.equal(self.vars.ref_module_status, 'Compatible source detected')
+	assert.equal(self.vars.ref_frame, 'Unknown')
+	assert.equal(self.vars.genlock_source, 'Ref')
+	assert.equal(self.vars.genlock_fail_mode, 'Ref (Frame)')
+	assert.equal(self.vars.output_format, '1080p59', 'genlock page must not overwrite the format')
+})
+await check('reference status: lost', async () => {
+	ref.locked = false
+	await self.poll()
+	assert.equal(fb('ref_locked'), false)
+	assert.equal(fb('ref_compatible', { which: 'module' }), false)
+	assert.equal(self.vars.ref_locked, 'No')
+	ref.locked = true
+	await self.poll()
 })
 
 await check('reports connection failure when the box goes away', async () => {

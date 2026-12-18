@@ -3,16 +3,23 @@ import { PATTERNS, CIRCLE, PRESET_SLOTS } from './choices.js'
 const baseStyle = (text, size = '14') => ({ text, size, color: 0xffffff, bgcolor: 0x000000 })
 const active = { bgcolor: 0x009900, color: 0xffffff }
 
-/** Helper for a one-press button with an optional green feedback */
+/**
+ * Helper for a one-press button.
+ * `feedback` is one feedback (shown green) or an array of feedbacks that carry their own `style`.
+ */
 function button(name, text, actionId, options, feedback) {
+	const feedbacks = !feedback ? [] : Array.isArray(feedback) ? feedback : [{ ...feedback, style: active }]
 	return {
 		type: 'simple',
 		name,
 		style: baseStyle(text),
-		steps: [{ down: [{ actionId, options }], up: [] }],
-		feedbacks: feedback ? [{ ...feedback, style: active }] : [],
+		steps: [{ down: actionId ? [{ actionId, options }] : [], up: [] }],
+		feedbacks,
 	}
 }
+
+const amber = { bgcolor: 0xffaa00, color: 0x000000 }
+const red = { bgcolor: 0xcc0000, color: 0xffffff }
 
 export function UpdatePresets(self) {
 	const v = (name) => `$(${self.label}:${name})`
@@ -27,22 +34,55 @@ export function UpdatePresets(self) {
 		sections.push({ id: sectionId, name: sectionName, definitions: ids })
 	}
 
-	// ---- Preset recall: the button shows the name stored on the box ----
-	add(
-		'preset_recall',
-		'Preset recall',
-		Array.from({ length: PRESET_SLOTS }, (_, i) => [
-			`preset_load_${i}`,
+	// ---- Preset recall: press once to arm (amber), again within 3 s to recall ----
+	add('preset_recall', 'Preset recall (press twice)', [
+		...Array.from({ length: PRESET_SLOTS }, (_, i) => [
+			`preset_recall_${i}`,
 			button(
-				`Recall preset ${i + 1}${self.presetNames[i] ? ` (${self.presetNames[i]})` : ''}`,
+				`Recall preset ${i + 1}${self.presetNames[i] ? ` (${self.presetNames[i]})` : ''}, two-press`,
 				`P${i + 1}\\n${v(`preset_${i + 1}_name`)}`,
-				'preset_load',
-				{
-					slot: String(i),
-				},
+				'preset_recall_safe',
+				{ slot: String(i), timeout: 3 },
+				[{ feedbackId: 'preset_armed', options: { slot: String(i) }, style: amber }],
 			),
 		]),
-	)
+		[
+			'preset_disarm',
+			button('Cancel armed preset', `CANCEL\\n${v('preset_armed')}`, 'preset_disarm', {}, [
+				{ feedbackId: 'preset_armed', options: { slot: 'any' }, style: amber },
+			]),
+		],
+	])
+
+	// ---- Reference / genlock status (display only) ----
+	add('reference', 'Reference / genlock status', [
+		[
+			'ref_status',
+			button(
+				'Ref lock status (green locked, red not locked)',
+				`REF\\n${v('genlock_source')}\\n${v('ref_locked')}`,
+				null,
+				{},
+				[
+					{ feedbackId: 'ref_locked', options: {}, style: active },
+					{ feedbackId: 'ref_locked', options: {}, isInverted: true, style: red },
+				],
+			),
+		],
+		[
+			'ref_module',
+			button('Module reference detected', `MOD REF\\n${v('ref_module')}`, null, {}, [
+				{ feedbackId: 'ref_compatible', options: { which: 'module' }, style: active },
+				{ feedbackId: 'ref_compatible', options: { which: 'module' }, isInverted: true, style: red },
+			]),
+		],
+		[
+			'ref_frame',
+			button('Frame reference detected', `FRAME REF\\n${v('ref_frame')}`, null, {}, [
+				{ feedbackId: 'ref_compatible', options: { which: 'frame' }, style: active },
+			]),
+		],
+	])
 
 	// ---- Audio ----
 	add('audio', 'Audio', [
@@ -91,17 +131,10 @@ export function UpdatePresets(self) {
 			button('Tone level down', `TONE -\\n${v('tone_level')}`, 'audio_tone_level', { level: 'down' }),
 		],
 		[
-			'audio_all_1k',
-			button(
-				'All channels CONT 1K',
-				'ALL CH\\n1K',
-				'audio_range_tone',
-				{ from: '1', to: '16', tone: '28' },
-				{
-					feedbackId: 'audio_all_tone_is',
-					options: { tone: '28' },
-				},
-			),
+			'audio_1k_toggle',
+			button('All channels CONT 1K (press again to put tones back)', 'ALL CH\\n1K', 'audio_1k_toggle', {}, [
+				{ feedbackId: 'audio_1k_on', options: {}, style: red },
+			]),
 		],
 		[
 			'audio_all_silence',
@@ -118,7 +151,7 @@ export function UpdatePresets(self) {
 		],
 		[
 			'audio_all_glits',
-			button('All channels back to GLITS layout', 'ALL CH\\nGLITS', 'audio_range_tone', {
+			button('All channels reset to GLITS layout', 'ALL CH\\nGLITS', 'audio_range_tone', {
 				from: '1',
 				to: '16',
 				tone: 'glits',
