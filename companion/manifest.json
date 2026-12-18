@@ -1,0 +1,27 @@
+{
+	"$schema": "../node_modules/@companion-module/base/assets/manifest.schema.json",
+	"type": "connection",
+	"id": "hitomi-matchbox",
+	"name": "hitomi-matchbox",
+	"shortname": "MatchBox",
+	"description": "Control the Hitomi MatchBox test signal generator (patterns, idents, logos, BLITS/GLITS) over its web API",
+	"version": "0.0.0",
+	"license": "MIT",
+	"repository": "git+https://github.com/danthetveng/companion-module-hitomi-matchbox.git",
+	"bugs": "https://github.com/danthetveng/companion-module-hitomi-matchbox/issues",
+	"maintainers": [
+		{
+			"name": "Daniel Rodriguez"
+		}
+	],
+	"runtime": {
+		"type": "node26",
+		"api": "nodejs-ipc",
+		"apiVersion": "0.0.0",
+		"entrypoint": "../src/main.js"
+	},
+	"legacyIds": [],
+	"manufacturer": "Hitomi Broadcast",
+	"products": ["MatchBox"],
+	"keywords": ["test signal", "generator", "lip sync", "bars", "ident"]
+}
