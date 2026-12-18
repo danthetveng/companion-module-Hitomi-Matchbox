@@ -21,7 +21,7 @@ Controls a Hitomi MatchBox generator through the same HTTP calls its web page us
 - **Set output format with two-press safety**: first press arms (amber), second press within 3 s changes it.
 - **Scroll the RES dial / take scrolled format**: turning the dial only picks a format (shown in `format_next`, feedback "a different format is scrolled" goes amber); pushing the dial sends it. Scrolling back to the current format clears the pick.
 - **Set output format (instant)**: no safety, for macros.
-- A format change drops video on every MatchBox output while it switches. The module sends it as control `opFormat3`, the alias the web page's dropdown uses. **Test off-air first**: this request was worked out from the page script, not captured.
+- A format change drops video on every MatchBox output while it switches. The module sends it as control `opFormat3`, the alias the web page's dropdown uses. Tested on the MU-18 box: the change lands within about a second and reference stays locked.
 
 ### Video: HDR and colour space
 

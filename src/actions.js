@@ -237,7 +237,7 @@ export function UpdateActions(self) {
 		set_output_format: {
 			name: 'Video: set output format (instant)',
 			description:
-				'Changes resolution/rate straight away. Video drops on every MatchBox output while it switches. Sent as control "opFormat3" (not yet verified off-air).',
+				'Changes resolution/rate straight away. Video drops on every MatchBox output while it switches. Sent as control "opFormat3", the same request the web page sends.',
 			options: [{ id: 'format', type: 'dropdown', label: 'Format', choices: FORMATS, default: '22' }],
 			callback: async ({ options }) => {
 				await self.sendFormat(options.format)

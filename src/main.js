@@ -172,7 +172,7 @@ export default class MatchboxInstance extends InstanceBase {
 	 * Change the output format (resolution/rate). This drops video on every MatchBox output while it switches.
 	 * The web page's Output Format dropdown sends under the alias control name "opFormat3"
 	 * (vidSelectAlias('videoGeneration','opFormat4K','opFormat3')); the box reports it back as opFormat4K.
-	 * NOT YET VERIFIED against the box: test off-air first.
+	 * Verified on the MU-18 box (web build 4777), 18 Dec 2026: 1080p59 -> 1080i29 -> 1080p59, reference stayed locked.
 	 */
 	sendFormat(format) {
 		this.pendingFormat = null
