@@ -18,6 +18,8 @@ const video = {
 	vidIdentTextCh1$1: 'MU-18',
 	vidIdentEnaCh1$0: '1',
 	vidIdentEnaCh1$1: '1',
+	hdrConvTestHdrFormatCh1: '0',
+	hdrConvTestColSpaceCh1: '1',
 }
 const audio = {
 	audioIdents: '1',
@@ -74,7 +76,9 @@ const server = http.createServer((req, res) => {
 	if (url.pathname !== '/cgi-bin/mbServerSide.ccgi') return res.writeHead(404).end()
 	const q = Object.fromEntries(url.searchParams)
 	if (q.func === 'controlChange') {
-		if (q.name === 'videoGeneration') video[q.vControl] = q.value
+		// the Output Format dropdown sends under the alias "opFormat3" and reads back as opFormat4K
+		if (q.name === 'videoGeneration' && q.vControl === 'opFormat3') video.opFormat4K = q.value
+		else if (q.name === 'videoGeneration') video[q.vControl] = q.value
 		else if (q.name === 'presetSetup') presetNames[Number(q.vControl.split('$')[1])] = q.value
 		else if (q.name.startsWith('identGrpSel')) groups[Number(q.name.slice(11))] = Number(q.value)
 		else audio[q.name] = q.value
@@ -367,6 +371,99 @@ await check('reference status: lost', async () => {
 	assert.equal(self.vars.ref_locked, 'No')
 	ref.locked = true
 	await self.poll()
+})
+
+// ---- v0.4: VALID-CTRL page controls ----
+await check('format key needs two presses, then sends vControl=opFormat3', async () => {
+	const sends = () => requests.filter((r) => r.includes('opFormat3')).length
+	const before = sends()
+	await run('format_recall_safe', { format: '14', timeout: 3 })
+	assert.equal(sends(), before, 'first press must not change format')
+	assert.equal(fb('format_armed', { format: '14' }), true)
+	assert.equal(fb('preset_armed', { slot: 'any' }), false, 'a format arm is not a preset arm')
+	assert.equal(self.vars.format_armed, '1080i29')
+	await run('format_recall_safe', { format: '14', timeout: 3 })
+	assert.equal(
+		lastReq('opFormat3'),
+		'/cgi-bin/mbServerSide.ccgi?func=controlChange&name=videoGeneration&value=14&vControl=opFormat3',
+	)
+	assert.equal(self.vars.output_format, '1080i29')
+	assert.equal(fb('format_is', { format: '14' }), true)
+})
+await check('arming a preset cancels an armed format (and the other way round)', async () => {
+	await run('format_recall_safe', { format: '22', timeout: 3 })
+	await run('preset_recall_safe', { slot: '0', timeout: 3 })
+	assert.equal(fb('format_armed', { format: 'any' }), false)
+	assert.equal(fb('preset_armed', { slot: '0' }), true)
+	self.disarm()
+})
+await check('RES dial: scrolling sends nothing, push takes, scrolling back to current clears', async () => {
+	const sends = () => requests.filter((r) => r.includes('opFormat3')).length
+	const before = sends()
+	// current is 1080i29 (14); next in the list is 1080i30 (15), then 1080p23 (16)
+	await run('format_pending', { dir: 'next' })
+	await run('format_pending', { dir: 'next' })
+	assert.equal(sends(), before)
+	assert.equal(self.vars.format_pending, '1080p23')
+	assert.equal(self.vars.format_next, '1080p23')
+	assert.equal(fb('format_pending'), true)
+	await run('format_pending', { dir: 'prev' })
+	await run('format_pending', { dir: 'prev' })
+	assert.equal(self.vars.format_pending, '', 'back on the current format = nothing pending')
+	assert.equal(fb('format_pending'), false)
+	await run('format_take', {})
+	assert.equal(sends(), before, 'take with nothing pending sends nothing')
+	await run('format_pending', { dir: 'prev' }) // 1080i29 -> 1080i25 (13)
+	await run('format_take', {})
+	assert.equal(sends(), before + 1)
+	assert.equal(video.opFormat4K, '13')
+	assert.equal(self.vars.format_pending, '')
+	// put it back to 1080p59 for the rest of the tests
+	await self.sendFormat('22')
+	await settle()
+})
+await check('pattern dial steps through the list and wraps', async () => {
+	await run('set_pattern', { output: '1', pattern: '15' }) // EBU 3373 BARS, last in the list
+	await run('pattern_step', { output: '1', dir: 'next' })
+	assert.equal(video.vidPatternCh1, '0', 'wraps to SMPTE 219')
+	await run('pattern_step', { output: '1', dir: 'prev' })
+	assert.equal(video.vidPatternCh1, '15')
+	await run('pattern_step', { output: '1', dir: 'prev' })
+	assert.equal(video.vidPatternCh1, '18', 'SMPTE 219 Pyramid comes before EBU 3373 in the box list')
+})
+await check('HDR format and colour space', async () => {
+	await run('set_hdr_format', { output: '1', hdr: '1' })
+	assert.equal(
+		lastReq('hdrConvTestHdrFormatCh1'),
+		'/cgi-bin/mbServerSide.ccgi?func=controlChange&name=videoGeneration&value=1&vControl=hdrConvTestHdrFormatCh1',
+	)
+	assert.equal(fb('hdr_format_is', { output: '1', hdr: '1' }), true)
+	assert.equal(self.vars.hdr_1, 'HLG')
+	await run('set_hdr_format', { output: '1', hdr: 'next' })
+	assert.equal(video.hdrConvTestHdrFormatCh1, '2')
+	await run('set_hdr_format', { output: '1', hdr: 'next' })
+	assert.equal(video.hdrConvTestHdrFormatCh1, '0', 'PQ -> SDR wraps')
+	await run('set_colour_space', { output: '1', cs: 'toggle' })
+	assert.equal(video.hdrConvTestColSpaceCh1, '2')
+	assert.equal(self.vars.colour_space_1, '2020')
+	assert.equal(fb('colour_space_is', { output: '1', cs: '2' }), true)
+	await run('set_colour_space', { output: '1', cs: '1' })
+	assert.equal(video.hdrConvTestColSpaceCh1, '1')
+})
+await check('PRESET dial: scroll picks without recalling, push recalls', async () => {
+	const loads = () => requests.filter((r) => r.includes('op=load')).length
+	const before = loads()
+	await run('preset_pending', { dir: 'next' })
+	assert.equal(self.vars.preset_pending, 'P1 720P')
+	await run('preset_pending', { dir: 'next' })
+	await run('preset_pending', { dir: 'next' })
+	assert.equal(self.vars.preset_pending, 'P3 1080P SDR')
+	assert.equal(loads(), before)
+	await run('preset_take', {})
+	assert.equal(lastReq('op=load'), '/cgi-bin/mbServerSide.ccgi?func=preset&op=load&presetID=2')
+	assert.equal(self.vars.preset_pending, '')
+	await run('preset_take', {})
+	assert.equal(loads(), before + 1, 'second push with nothing picked does nothing')
 })
 
 await check('reports connection failure when the box goes away', async () => {

@@ -13,7 +13,20 @@ Controls a Hitomi MatchBox generator through the same HTTP calls its web page us
 - **Preset: recall with two-press safety** (used by the ready-made buttons): the first press arms the preset and the button turns **amber**; a second press within 3 seconds (adjustable) recalls it. Pressing a different preset moves the arm; **Preset: cancel armed recall** clears it.
 - **Preset: recall**: one press, no safety. Useful inside a macro. A recall changes video and audio at once.
 - **Preset: store current settings (overwrites)**: saves the box's current setup into a slot. Nothing happens unless you tick **"Yes, overwrite"** in the action.
+- **Preset: scroll the PRESET dial / take scrolled preset**: turn to pick a preset (`preset_pending`), push to recall.
 - **Preset: rename**
+
+### Video: output format (resolution)
+
+- **Set output format with two-press safety**: first press arms (amber), second press within 3 s changes it.
+- **Scroll the RES dial / take scrolled format**: turning the dial only picks a format (shown in `format_next`, feedback "a different format is scrolled" goes amber); pushing the dial sends it. Scrolling back to the current format clears the pick.
+- **Set output format (instant)**: no safety, for macros.
+- A format change drops video on every MatchBox output while it switches. The module sends it as control `opFormat3`, the alias the web page's dropdown uses. **Test off-air first**: this request was worked out from the page script, not captured.
+
+### Video: HDR and colour space
+
+- **Set HDR format** (SDR / HLG / PQ, or next/previous) and **Set colour space** (709 / 2020, or toggle), per output.
+- **Next / previous pattern** for a dial.
 
 ### Video
 
@@ -49,14 +62,13 @@ Read from the Genlock page about once a second:
 
 ### Variables
 
-- Video: `pattern_1`…`pattern_4`, `logo_1`…`logo_4`, `ident_<output>_<line>`, `output_format`, `circle`
+- Video: `hdr_1`…`hdr_4`, `colour_space_1`…`colour_space_4`, `format_next`, `format_pending`, `format_armed`, `pattern_1`…`pattern_4`, `logo_1`…`logo_4`, `ident_<output>_<line>`, `output_format`, `circle`
 - Audio: `audio_idents`, `audio_common_intro`, `audio_ident_stagger`, `tone_level`, `tone_length`, `ch<1-16>_tone`, `ch<1-16>_ident`, `ch<1-16>_group`, `intro_1`…`intro_4`
-- Presets: `preset_1_name`…`preset_8_name`, `preset_armed`
+- Presets: `preset_1_name`…`preset_8_name`, `preset_armed`, `preset_pending`
 - Reference: see the section above
 
 ### Not yet supported
 
-- Changing the **output format** (read-only for now; it has not been tested off-air).
 - Changing genlock source, fail mode or timing (status only for now).
 - **Restore Defaults**, settings download/upload, and the System page (frame status, SFPs, temperature).
 

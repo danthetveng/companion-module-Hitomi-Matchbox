@@ -12,6 +12,8 @@ import {
 	TONE_LENGTHS,
 	GENLOCK_SOURCES,
 	presetChoices,
+	HDR_FORMATS,
+	COLOUR_SPACES,
 } from './choices.js'
 import { isRefLocked } from './variables.js'
 
@@ -41,6 +43,10 @@ export const FEEDBACK_IDS = [
 	'ref_locked',
 	'ref_compatible',
 	'genlock_source_is',
+	'format_armed',
+	'format_pending',
+	'hdr_format_is',
+	'colour_space_is',
 ]
 
 export function UpdateFeedbacks(self) {
@@ -170,9 +176,52 @@ export function UpdateFeedbacks(self) {
 				},
 			],
 			callback: ({ options }) => {
-				if (!self.armed) return false
-				return options.slot === 'any' || self.armed.slot === String(options.slot)
+				if (self.armed?.kind !== 'preset') return false
+				return options.slot === 'any' || self.armed.id === String(options.slot)
 			},
+		},
+
+		format_armed: {
+			name: 'Video: output format armed (waiting for second press)',
+			type: 'boolean',
+			defaultStyle: { bgcolor: 0xffaa00, color: 0x000000 },
+			options: [
+				{
+					id: 'format',
+					type: 'dropdown',
+					label: 'Format',
+					choices: [{ id: 'any', label: 'Any format' }, ...FORMATS],
+					default: 'any',
+				},
+			],
+			callback: ({ options }) => {
+				if (self.armed?.kind !== 'format') return false
+				return options.format === 'any' || self.armed.id === String(options.format)
+			},
+		},
+
+		format_pending: {
+			name: 'Video: a different format is scrolled on the RES dial (not taken yet)',
+			type: 'boolean',
+			defaultStyle: { bgcolor: 0xffaa00, color: 0x000000 },
+			options: [],
+			callback: () => self.pendingFormat !== null && self.pendingFormat !== self.state.opFormat4K,
+		},
+
+		hdr_format_is: {
+			name: 'Video: HDR format is',
+			type: 'boolean',
+			defaultStyle: activeStyle,
+			options: [outputOpt, { id: 'hdr', type: 'dropdown', label: 'HDR format', choices: HDR_FORMATS, default: '0' }],
+			callback: ({ options }) => self.state[`hdrConvTestHdrFormatCh${options.output}`] === String(options.hdr),
+		},
+
+		colour_space_is: {
+			name: 'Video: colour space is',
+			type: 'boolean',
+			defaultStyle: activeStyle,
+			options: [outputOpt, { id: 'cs', type: 'dropdown', label: 'Colour space', choices: COLOUR_SPACES, default: '1' }],
+			callback: ({ options }) => self.state[`hdrConvTestColSpaceCh${options.output}`] === String(options.cs),
 		},
 
 		// ---------------- Reference / genlock ----------------

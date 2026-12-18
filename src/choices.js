@@ -206,3 +206,27 @@ export const GENLOCK_SOURCES = list([
 	[4, 'Ref (Frame)'],
 	[2, 'SDI'],
 ])
+
+// ---- HDR / colour space (per output, Video page) ----
+
+export const HDR_FORMATS = list([
+	[0, 'SDR'],
+	[1, 'HLG'],
+	[2, 'PQ'],
+])
+
+export const COLOUR_SPACES = list([
+	[1, '709'],
+	[2, '2020'],
+])
+
+/**
+ * Next/previous entry in a dropdown list, wrapping at the ends.
+ * Used by the dial "menu stacks". An unknown current value starts at the first entry.
+ */
+export function stepChoice(choices, current, dir) {
+	const ids = choices.map((c) => c.id)
+	const i = ids.indexOf(String(current))
+	if (i < 0) return ids[0]
+	return ids[(i + (dir === 'prev' ? -1 : 1) + ids.length) % ids.length]
+}

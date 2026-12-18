@@ -15,6 +15,11 @@ import {
 	TONE_LENGTHS,
 	GLITS_LAYOUT,
 	presetChoices,
+	FORMATS,
+	HDR_FORMATS,
+	COLOUR_SPACES,
+	labelFor,
+	stepChoice,
 } from './choices.js'
 
 const outputOpt = { id: 'output', type: 'dropdown', label: 'Output', choices: OUTPUTS, default: '1' }
@@ -81,6 +86,43 @@ export function UpdateActions(self) {
 			name: 'Preset: cancel armed recall',
 			options: [],
 			callback: () => self.disarm(),
+		},
+
+		preset_pending: {
+			name: 'Preset: scroll the PRESET dial (does not recall)',
+			description:
+				'Picks the next/previous preset without recalling it. Use "Preset: take scrolled preset" on the dial push.',
+			options: [
+				{
+					id: 'dir',
+					type: 'dropdown',
+					label: 'Direction',
+					choices: [
+						{ id: 'next', label: 'Next' },
+						{ id: 'prev', label: 'Previous' },
+						{ id: 'clear', label: 'Clear (nothing picked)' },
+					],
+					default: 'next',
+				},
+			],
+			callback: ({ options }) => {
+				if (options.dir === 'clear') self.pendingPreset = null
+				else self.pendingPreset = stepChoice(presetChoices(self.presetNames), self.pendingPreset ?? '-1', options.dir)
+				self.pendingChanged()
+			},
+		},
+
+		preset_take: {
+			name: 'Preset: take scrolled preset',
+			description: 'Recalls the preset picked with the PRESET dial. Does nothing if none is picked.',
+			options: [],
+			callback: async () => {
+				if (self.pendingPreset === null) return
+				const slot = self.pendingPreset
+				self.pendingPreset = null
+				self.pendingChanged()
+				await self.run(`Recall preset ${Number(slot) + 1}`, (c) => c.loadPreset(slot))
+			},
 		},
 
 		preset_store: {
@@ -188,6 +230,136 @@ export function UpdateActions(self) {
 			options: [{ id: 'circle', type: 'dropdown', label: 'Circle', choices: CIRCLE, default: '0' }],
 			callback: async ({ options }) => {
 				await self.send('circleEna', options.circle)
+			},
+		},
+
+		// ---------------- Video: output format (resolution) ----------------
+		set_output_format: {
+			name: 'Video: set output format (instant)',
+			description:
+				'Changes resolution/rate straight away. Video drops on every MatchBox output while it switches. Sent as control "opFormat3" (not yet verified off-air).',
+			options: [{ id: 'format', type: 'dropdown', label: 'Format', choices: FORMATS, default: '22' }],
+			callback: async ({ options }) => {
+				await self.sendFormat(options.format)
+			},
+		},
+
+		format_recall_safe: {
+			name: 'Video: set output format with two-press safety',
+			description: 'First press arms (amber), second press within the timeout changes the format.',
+			options: [
+				{ id: 'format', type: 'dropdown', label: 'Format', choices: FORMATS, default: '22' },
+				{ id: 'timeout', type: 'number', label: 'Second press within (seconds)', default: 3, min: 1, max: 30 },
+			],
+			callback: async ({ options }) => {
+				await self.armOrFireFormat(options.format, options.timeout)
+			},
+		},
+
+		format_pending: {
+			name: 'Video: scroll the RES dial (does not change format)',
+			description:
+				'Picks the next/previous format without sending it. Use "Video: take scrolled format" on the dial push.',
+			options: [
+				{
+					id: 'dir',
+					type: 'dropdown',
+					label: 'Direction',
+					choices: [
+						{ id: 'next', label: 'Next' },
+						{ id: 'prev', label: 'Previous' },
+						{ id: 'clear', label: 'Clear (back to current)' },
+					],
+					default: 'next',
+				},
+			],
+			callback: ({ options }) => {
+				if (options.dir === 'clear') self.pendingFormat = null
+				else {
+					const next = stepChoice(FORMATS, self.pendingFormat ?? self.state.opFormat4K, options.dir)
+					self.pendingFormat = next === self.state.opFormat4K ? null : next
+				}
+				self.pendingChanged()
+			},
+		},
+
+		format_take: {
+			name: 'Video: take scrolled format',
+			description: 'Sends the format picked with the RES dial. Does nothing if none is picked or it already matches.',
+			options: [],
+			callback: async () => {
+				const f = self.pendingFormat
+				if (f === null || f === self.state.opFormat4K) {
+					self.pendingFormat = null
+					self.pendingChanged()
+					return
+				}
+				self.log('info', `Taking output format ${labelFor(FORMATS, f)}`)
+				await self.sendFormat(f)
+				self.pendingChanged()
+			},
+		},
+
+		// ---------------- Video: pattern dial, HDR, colour space ----------------
+		pattern_step: {
+			name: 'Video: next / previous pattern',
+			options: [
+				outputOpt,
+				{
+					id: 'dir',
+					type: 'dropdown',
+					label: 'Direction',
+					choices: [
+						{ id: 'next', label: 'Next' },
+						{ id: 'prev', label: 'Previous' },
+					],
+					default: 'next',
+				},
+			],
+			callback: async ({ options }) => {
+				const control = `vidPatternCh${options.output}`
+				await self.send(control, stepChoice(PATTERNS, self.state[control], options.dir))
+			},
+		},
+
+		set_hdr_format: {
+			name: 'Video: set HDR format (SDR / HLG / PQ)',
+			options: [
+				outputOpt,
+				{
+					id: 'hdr',
+					type: 'dropdown',
+					label: 'HDR format',
+					choices: [...HDR_FORMATS, { id: 'next', label: 'Next' }, { id: 'prev', label: 'Previous' }],
+					default: '0',
+				},
+			],
+			callback: async ({ options }) => {
+				const control = `hdrConvTestHdrFormatCh${options.output}`
+				const value =
+					options.hdr === 'next' || options.hdr === 'prev'
+						? stepChoice(HDR_FORMATS, self.state[control], options.hdr)
+						: options.hdr
+				await self.send(control, value)
+			},
+		},
+
+		set_colour_space: {
+			name: 'Video: set colour space (709 / 2020)',
+			options: [
+				outputOpt,
+				{
+					id: 'cs',
+					type: 'dropdown',
+					label: 'Colour space',
+					choices: [...COLOUR_SPACES, { id: 'toggle', label: 'Toggle' }],
+					default: '1',
+				},
+			],
+			callback: async ({ options }) => {
+				const control = `hdrConvTestColSpaceCh${options.output}`
+				const value = options.cs === 'toggle' ? (self.state[control] === '2' ? '1' : '2') : options.cs
+				await self.send(control, value)
 			},
 		},
 

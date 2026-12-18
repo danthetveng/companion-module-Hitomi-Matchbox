@@ -32,7 +32,8 @@ Control names:
 
 The System page lists a `restApi` licence on this box, so Hitomi may also offer a documented REST API. This module doesn't use it yet.
 
-Seen in the web page script but not used yet: preset `download` / `upload` / `delete`, Restore Defaults (`presetLoad('factory')`), `statusPoll`, `listenForChange` (long-poll), `diags`, `diagsAudio`, `colourLut`, `logo`, `webcert`, `software`. The Output Format dropdown sends under an alias control name (`opFormat3`), which still needs testing off-air.
+Seen in the web page script but not used yet: preset `download` / `upload` / `delete`, Restore Defaults (`presetLoad('factory')`), `statusPoll`, `listenForChange` (long-poll), `diags`, `diagsAudio`, `colourLut`, `logo`, `webcert`, `software`. The Output Format dropdown sends under an alias control name: `vidSelectAlias('videoGeneration','opFormat4K','opFormat3')`. The module sends `vControl=opFormat3` and reads the result back as `opFormat4K`. This was worked out from the page script, not captured, so test it off-air.
+HDR format and colour space are ordinary Video controls: `hdrConvTestHdrFormatCh<n>` (0 SDR, 1 HLG, 2 PQ) and `hdrConvTestColSpaceCh<n>` (1 709, 2 2020).
 
 ## Development
 

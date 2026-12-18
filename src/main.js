@@ -15,7 +15,9 @@ export default class MatchboxInstance extends InstanceBase {
 		this.state = {} // last values read from the box (video + audio + preset names), keyed by control name
 		this.presetNames = {} // { 0: '720P', 1: '1080i', ... }
 		this.ref = {} // live reference/genlock status text from the Genlock page
-		this.armed = null // { slot, timer } while a two-press preset recall is waiting for its second press
+		this.armed = null // { kind: 'preset'|'format', id, timer } while a two-press key waits for its second press
+		this.pendingFormat = null // output format picked on the RES dial but not taken yet
+		this.pendingPreset = null // preset slot picked on the PRESET dial but not taken yet
 		this.savedTones = null // the 16 channel tones from before "All CH 1K" was switched on
 		this.pollTimer = null
 		this.polling = false
@@ -119,35 +121,68 @@ export default class MatchboxInstance extends InstanceBase {
 	}
 
 	updateVariables() {
-		this.setVariableValues(buildVariableValues(this.state, this.presetNames, this.ref, this.armed?.slot))
+		this.setVariableValues(
+			buildVariableValues(this.state, this.presetNames, this.ref, {
+				armed: this.armed,
+				pendingFormat: this.pendingFormat,
+				pendingPreset: this.pendingPreset,
+			}),
+		)
 	}
 
 	/**
-	 * Two-press preset recall: the first press arms a slot, a second press on the same slot within
-	 * `timeoutSec` recalls it. Pressing a different slot moves the arm to that slot.
+	 * Two-press safety, shared by preset recall and output-format keys.
+	 * The first press arms (kind, id); a second press on the same thing within `timeoutSec` runs `fire`.
+	 * Pressing a different preset or format moves the arm there.
 	 */
-	async armOrFirePreset(slot, timeoutSec = 3) {
-		slot = String(slot)
-		if (this.armed?.slot === slot) {
+	async armOrFire(kind, id, timeoutSec, description, fire) {
+		id = String(id)
+		if (this.armed?.kind === kind && this.armed?.id === id) {
 			this.disarm()
-			await this.run(`Recall preset ${Number(slot) + 1}`, (c) => c.loadPreset(slot))
+			await fire()
 			return
 		}
 		this.disarm()
-		this.armed = {
-			slot,
-			timer: setTimeout(() => this.disarm(), Math.max(1, Number(timeoutSec) || 3) * 1000),
-		}
-		this.log('info', `Preset ${Number(slot) + 1} armed, press again within ${timeoutSec}s to recall`)
-		this.checkFeedbacks('preset_armed')
+		const secs = Math.max(1, Number(timeoutSec) || 3)
+		this.armed = { kind, id, timer: setTimeout(() => this.disarm(), secs * 1000) }
+		this.log('info', `${description} armed, press again within ${secs}s`)
+		this.checkFeedbacks('preset_armed', 'format_armed')
 		this.updateVariables()
+	}
+
+	armOrFirePreset(slot, timeoutSec = 3) {
+		return this.armOrFire('preset', slot, timeoutSec, `Preset ${Number(slot) + 1}`, () =>
+			this.run(`Recall preset ${Number(slot) + 1}`, (c) => c.loadPreset(String(slot))),
+		)
+	}
+
+	armOrFireFormat(format, timeoutSec = 3) {
+		return this.armOrFire('format', format, timeoutSec, `Output format ${format}`, () => this.sendFormat(format))
 	}
 
 	disarm() {
 		if (!this.armed) return
 		clearTimeout(this.armed.timer)
 		this.armed = null
-		this.checkFeedbacks('preset_armed')
+		this.checkFeedbacks('preset_armed', 'format_armed')
+		this.updateVariables()
+	}
+
+	/**
+	 * Change the output format (resolution/rate). This drops video on every MatchBox output while it switches.
+	 * The web page's Output Format dropdown sends under the alias control name "opFormat3"
+	 * (vidSelectAlias('videoGeneration','opFormat4K','opFormat3')); the box reports it back as opFormat4K.
+	 * NOT YET VERIFIED against the box: test off-air first.
+	 */
+	sendFormat(format) {
+		this.pendingFormat = null
+		return this.run(`Set output format = ${format}`, (c) => c.setVideo('opFormat3', format), {
+			opFormat4K: String(format),
+		})
+	}
+
+	pendingChanged() {
+		this.checkFeedbacks('format_pending')
 		this.updateVariables()
 	}
 

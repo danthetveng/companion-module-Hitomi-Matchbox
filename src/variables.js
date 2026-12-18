@@ -8,6 +8,8 @@ import {
 	TONE_LENGTHS,
 	PRESET_SLOTS,
 	GENLOCK_SOURCES,
+	HDR_FORMATS,
+	COLOUR_SPACES,
 	labelFor,
 } from './choices.js'
 
@@ -34,8 +36,14 @@ export function UpdateVariableDefinitions(self) {
 		genlock_source: { name: 'Genlock source' },
 		genlock_fail_mode: { name: 'Genlock fail mode' },
 		preset_armed: { name: 'Preset armed for recall (name, or empty)' },
+		format_armed: { name: 'Output format armed (two-press key), or empty' },
+		format_pending: { name: 'Output format scrolled on the RES dial but not taken, or empty' },
+		format_next: { name: 'RES dial: scrolled format, or the current one if nothing is scrolled' },
+		preset_pending: { name: 'PRESET dial: scrolled preset, or empty' },
 	}
 	for (const o of OUT) {
+		defs[`hdr_${o}`] = { name: `Output ${o} HDR format` }
+		defs[`colour_space_${o}`] = { name: `Output ${o} colour space` }
 		defs[`pattern_${o}`] = { name: `Output ${o} pattern` }
 		defs[`logo_${o}`] = { name: `Output ${o} logo` }
 		for (const l of LINES) defs[`ident_${o}_${l + 1}`] = { name: `Output ${o} ident line ${l + 1} text` }
@@ -51,7 +59,11 @@ export function UpdateVariableDefinitions(self) {
 }
 
 /** Turn the raw state from the box into friendly variable values */
-export function buildVariableValues(state, presetNames = {}, ref = {}, armedSlot = null) {
+export function buildVariableValues(state, presetNames = {}, ref = {}, ui = {}) {
+	const presetLabel = (slot) =>
+		slot === null || slot === undefined ? '' : `P${Number(slot) + 1}${presetNames[slot] ? ` ${presetNames[slot]}` : ''}`
+	const armed = ui.armed ?? null
+	const pendingFormat = ui.pendingFormat ?? null
 	const values = {
 		output_format: labelFor(FORMATS, state.opFormat4K),
 		circle: labelFor(CIRCLE, state.circleEna),
@@ -68,12 +80,15 @@ export function buildVariableValues(state, presetNames = {}, ref = {}, armedSlot
 		ref_frame_status: ref['refFrameCompatiblehover.title'] ?? '',
 		genlock_source: labelFor(GENLOCK_SOURCES, state.refSource),
 		genlock_fail_mode: labelFor(GENLOCK_SOURCES, state.refFailMode),
-		preset_armed:
-			armedSlot === null || armedSlot === undefined
-				? ''
-				: `P${Number(armedSlot) + 1}${presetNames[armedSlot] ? ` ${presetNames[armedSlot]}` : ''}`,
+		preset_armed: armed?.kind === 'preset' ? presetLabel(armed.id) : '',
+		format_armed: armed?.kind === 'format' ? labelFor(FORMATS, armed.id) : '',
+		format_pending: pendingFormat === null ? '' : labelFor(FORMATS, pendingFormat),
+		format_next: labelFor(FORMATS, pendingFormat ?? state.opFormat4K),
+		preset_pending: presetLabel(ui.pendingPreset ?? null),
 	}
 	for (const o of OUT) {
+		values[`hdr_${o}`] = labelFor(HDR_FORMATS, state[`hdrConvTestHdrFormatCh${o}`])
+		values[`colour_space_${o}`] = labelFor(COLOUR_SPACES, state[`hdrConvTestColSpaceCh${o}`])
 		values[`pattern_${o}`] = labelFor(PATTERNS, state[`vidPatternCh${o}`])
 		values[`logo_${o}`] = labelFor(LOGOS, state[`vidImageFileCh${o}`])
 		for (const l of LINES) values[`ident_${o}_${l + 1}`] = state[`vidIdentTextCh${o}$${l}`] ?? ''
