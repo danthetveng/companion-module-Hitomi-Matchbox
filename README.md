@@ -6,20 +6,29 @@ See [companion/HELP.md](./companion/HELP.md) for what it does and how to set it 
 
 ## How it talks to the box
 
-The MatchBox web page uses one CGI endpoint, and so does this module:
+The MatchBox web page uses one CGI endpoint, and so does this module. All requests are `GET /cgi-bin/mbServerSide.ccgi?...`:
 
-| What                  | Request                                                                                                   |
-| --------------------- | --------------------------------------------------------------------------------------------------------- |
-| Change a control      | `GET /cgi-bin/mbServerSide.ccgi?func=controlChange&name=videoGeneration&value=<value>&vControl=<control>` |
-| Read Video page state | `GET /cgi-bin/mbServerSide.ccgi?func=updateStatus&menuName=video&oldCount=0`                              |
+| What          | Query                                                                        |
+| ------------- | ---------------------------------------------------------------------------- |
+| Video control | `func=controlChange&name=videoGeneration&value=<value>&vControl=<control>`   |
+| Audio control | `func=controlChange&name=<control>&value=<value>`                            |
+| Recall preset | `func=preset&op=load&presetID=<0-7>`                                         |
+| Store preset  | `func=preset&op=store&presetID=<0-7>`                                        |
+| Rename preset | `func=controlChange&name=presetSetup&value=<name>&vControl=presetName$<0-7>` |
+| Read a page   | `func=updateStatus&menuName=<video, audio or presets>&oldCount=0`            |
 
-The state reply is JavaScript the web page runs, with lines like
-`document.getElementById('videoGeneration:vidPatternCh1').value = 1;`.
+The "read a page" reply is JavaScript the web page runs, with lines like
+`document.getElementById('videoGeneration:vidPatternCh1').value = 1;` or
+`document.getElementById('identGrpSel0$1').checked = true;`.
 `src/api.js` pulls the control names and values out with a regex.
 
-Control names end in the output number (`Ch1`…`Ch4`), and ident lines add `$0`…`$3` (for example `vidIdentTextCh1$0`).
+Control names:
 
-Other functions seen in the web page script, not used yet: `preset` (ops `load`, `store`, `download`, `upload`, `delete`), `statusPoll`, `listenForChange` (long-poll), `diags`, `diagsAudio`, `colourLut`, `logo`, `webcert`, `software`.
+- **Video** names end in the output number (`Ch1`…`Ch4`); ident lines add `$0`…`$3` (for example `vidIdentTextCh1$0`).
+- **Audio** channels count from 0: Ch.01 is `toneSequence0`, `identText0`, `identGrpSel0`. Intros are `identIntro1`…`identIntro4`. Global: `audioIdents`, `toneLength`, `commonIntro`, `identStagger`, `toneLevel`.
+- **Presets**: slot 0 is "Preset 1" on the web page.
+
+Seen in the web page script but not used yet: preset `download` / `upload` / `delete`, Restore Defaults (`presetLoad('factory')`), `statusPoll`, `listenForChange` (long-poll), `diags`, `diagsAudio`, `colourLut`, `logo`, `webcert`, `software`. The Output Format dropdown sends under an alias control name (`opFormat3`), which still needs testing off-air.
 
 ## Development
 

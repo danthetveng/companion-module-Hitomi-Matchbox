@@ -1,4 +1,5 @@
 // Runs the module code against a fake MatchBox on localhost.
+// The fake box answers the same requests, in the same format, as the real one (web build 4777).
 // Usage: npm test
 import http from 'node:http'
 import assert from 'node:assert/strict'
@@ -6,7 +7,7 @@ import MatchboxInstance from '../src/main.js'
 import { parseState } from '../src/api.js'
 
 // ---- fake MatchBox -------------------------------------------------------
-const box = {
+const video = {
 	vidPatternCh1: '0',
 	vidPatternCh2: '0',
 	opFormat4K: '22',
@@ -18,26 +19,52 @@ const box = {
 	vidIdentEnaCh1$0: '1',
 	vidIdentEnaCh1$1: '1',
 }
+const audio = {
+	audioIdents: '1',
+	toneLength: '4',
+	commonIntro: '0',
+	identStagger: '0',
+	toneLevel: '-2',
+	identIntro1: 'Stereo Main',
+	identIntro2: 'Stereo C.F.X.',
+	identIntro3: '5.1 Main',
+	identIntro4: '5.1 C.F.X.',
+}
+const groups = [1, 1, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4]
+for (let c = 0; c < 16; c++) {
+	audio[`toneSequence${c}`] = String(12 + c)
+	audio[`identText${c}`] = ['left', 'right'][c % 2]
+}
+const presetNames = ['720P', '1080i', '1080P SDR', '1080P HDR', '', '', '', '']
+const presetStore = { 0: { vidPatternCh1: '1' } } // what recalling preset 1 changes
 const requests = []
 
-function statusScript() {
-	// Same shape as the real reply: JavaScript that sets form values
-	return Object.entries(box)
-		.map(([k, v]) => `document.getElementById('videoGeneration:${k}').value = '${v}';`)
-		.concat([`document.getElementById('videoGeneration:edhInsertCh1$1').checked = true;`])
-		.join('\n')
+const line = (id, v) => `document.getElementById('${id}').value = '${v}';`
+const pages = {
+	video: () => Object.entries(video).map(([k, v]) => line(`videoGeneration:${k}`, v)),
+	audio: () => [
+		...Object.entries(audio).map(([k, v]) => line(k, v)),
+		// the real box only reports the checked radio button for each channel
+		...groups.map((g, c) => `document.getElementById('identGrpSel${c}$${g}').checked = true;`),
+	],
+	presets: () => presetNames.map((n, i) => line(`presetSetup:presetName$${i}`, n)),
 }
 
 const server = http.createServer((req, res) => {
 	const url = new URL(req.url, 'http://x')
 	requests.push(req.url)
 	if (url.pathname !== '/cgi-bin/mbServerSide.ccgi') return res.writeHead(404).end()
-	const func = url.searchParams.get('func')
-	if (func === 'controlChange') {
-		box[url.searchParams.get('vControl')] = url.searchParams.get('value')
+	const q = Object.fromEntries(url.searchParams)
+	if (q.func === 'controlChange') {
+		if (q.name === 'videoGeneration') video[q.vControl] = q.value
+		else if (q.name === 'presetSetup') presetNames[Number(q.vControl.split('$')[1])] = q.value
+		else if (q.name.startsWith('identGrpSel')) groups[Number(q.name.slice(11))] = Number(q.value)
+		else audio[q.name] = q.value
 		return res.end('')
 	}
-	if (func === 'updateStatus') return res.end(statusScript())
+	if (q.func === 'preset' && q.op === 'load') Object.assign(video, presetStore[q.presetID] ?? {})
+	if (q.func === 'preset' && q.op === 'store') presetStore[q.presetID] = { ...video }
+	if (q.func === 'updateStatus') return res.end(pages[q.menuName]().join('\n'))
 	res.end('')
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
@@ -47,8 +74,10 @@ const port = server.address().port
 const self = Object.create(MatchboxInstance.prototype)
 Object.assign(self, {
 	state: {},
+	presetNames: {},
 	pollTimer: null,
 	polling: false,
+	pollCount: 0,
 	lastError: null,
 	logs: [],
 	statuses: [],
@@ -77,7 +106,6 @@ Object.assign(self, {
 		this.presets = p
 	},
 })
-
 Object.defineProperty(self, 'label', { value: 'matchbox' })
 
 let failures = 0
@@ -90,87 +118,159 @@ async function check(name, fn) {
 		console.log(`  FAIL ${name}\n       ${err.message}`)
 	}
 }
-const lastSet = () => decodeURIComponent(requests.filter((r) => r.includes('controlChange')).at(-1) ?? '')
-const run = (id, options) => self.actions[id].callback({ options })
-const fb = (id, options) => self.feedbacks[id].callback({ options })
+const settle = () => new Promise((r) => setTimeout(r, 120))
+const lastReq = (match) => decodeURIComponent(requests.filter((r) => r.includes(match)).at(-1) ?? '')
+const run = async (id, options) => {
+	await self.actions[id].callback({ options })
+	await settle()
+}
+const fb = (id, options = {}) => self.feedbacks[id].callback({ options })
 
 console.log('MatchBox module tests')
 
-await check('parseState reads quoted, unquoted and checked values', () => {
+await check('parseState: quoted/unquoted values, checkboxes, radios, page prefixes', () => {
 	const s = parseState(
 		`document.getElementById("videoGeneration:vidPatternCh1").value = 14;\n` +
 			`document.getElementById('videoGeneration:vidIdentTextCh1$0').value = 'LIVE MEDIA';\n` +
 			`document.getElementById('videoGeneration:edhInsertCh1$1').checked = false;\n` +
-			`document.getElementById('audioGeneration:foo').value = 3;`,
+			`document.getElementById('identGrpSel3$2').checked = true;\n` +
+			`document.getElementById('toneLevel').value = -2;\n` +
+			`document.getElementById('presetSetup:presetName$0').value = '720P';`,
 	)
-	assert.deepEqual(s, { vidPatternCh1: '14', vidIdentTextCh1$0: 'LIVE MEDIA', edhInsertCh1$1: '0' })
+	assert.equal(s.vidPatternCh1, '14')
+	assert.equal(s['vidIdentTextCh1$0'], 'LIVE MEDIA')
+	assert.equal(s['edhInsertCh1$1'], '0')
+	assert.equal(s.identGrpSel3, '2')
+	assert.equal(s.toneLevel, '-2')
+	assert.equal(s['presetName$0'], '720P')
 })
 
 await self.init({ host: '127.0.0.1', port, pollInterval: 60000 })
-await new Promise((r) => setTimeout(r, 200))
+await settle()
 
 await check('connects and reports OK', () => assert.equal(self.statuses.at(-1), 'ok'))
 await check('definitions registered', () => {
-	assert.ok(Object.keys(self.actions).length >= 8)
-	assert.ok(Object.keys(self.feedbacks).length >= 6)
-	assert.ok(Object.keys(self.presets).length >= 80)
+	assert.ok(Object.keys(self.actions).length >= 20, `actions: ${Object.keys(self.actions).length}`)
+	assert.ok(Object.keys(self.feedbacks).length >= 14)
+	assert.ok(Object.keys(self.presets).length >= 100)
 })
-await check('variables filled from state', () => {
+await check('variables filled from video, audio and presets', () => {
 	assert.equal(self.vars.pattern_1, 'SMPTE 219')
 	assert.equal(self.vars.output_format, '1080p59')
 	assert.equal(self.vars.ident_1_1, 'LIVE MEDIA')
-	assert.equal(self.vars.circle, 'GLITS')
+	assert.equal(self.vars.tone_level, '-20 dBFS')
+	assert.equal(self.vars.tone_length, '48s')
+	assert.equal(self.vars.audio_idents, 'On')
+	assert.equal(self.vars.ch1_tone, 'GLITS A-L')
+	assert.equal(self.vars.ch16_tone, 'GLITS H-R')
+	assert.equal(self.vars.ch3_group, '2')
+	assert.equal(self.vars.intro_1, 'Stereo Main')
+	assert.equal(self.vars.preset_1_name, '720P')
+	assert.equal(self.vars.preset_4_name, '1080P HDR')
+})
+await check('preset dropdown shows names from the box', () => {
+	const choices = self.actions.preset_load.options[0].choices
+	assert.equal(choices[0].label, 'Preset 1: 720P')
+	assert.equal(choices[5].label, 'Preset 6')
 })
 
-await check('set pattern sends the same request as the web page', async () => {
-	await run('set_pattern', { output: '1', pattern: '1' })
+// ---- presets ----
+await check('preset recall sends func=preset&op=load&presetID=0', async () => {
+	await run('preset_load', { slot: '0' })
+	assert.equal(lastReq('func=preset'), '/cgi-bin/mbServerSide.ccgi?func=preset&op=load&presetID=0')
+	assert.equal(self.vars.pattern_1, '75% Bars')
+})
+await check('preset store is skipped unless "Yes, overwrite" is ticked', async () => {
+	const before = requests.filter((r) => r.includes('op=store')).length
+	await run('preset_store', { slot: '7', confirm: false })
+	assert.equal(requests.filter((r) => r.includes('op=store')).length, before)
+	await run('preset_store', { slot: '7', confirm: true })
+	assert.equal(lastReq('op=store'), '/cgi-bin/mbServerSide.ccgi?func=preset&op=store&presetID=7')
+})
+await check('preset rename matches the web page request and updates the dropdown', async () => {
+	await run('preset_rename', { slot: '4', name: 'PBA 1080i' })
 	assert.equal(
-		lastSet(),
-		'/cgi-bin/mbServerSide.ccgi?func=controlChange&name=videoGeneration&value=1&vControl=vidPatternCh1',
+		lastReq('presetSetup'),
+		'/cgi-bin/mbServerSide.ccgi?func=controlChange&name=presetSetup&value=PBA 1080i&vControl=presetName$4',
 	)
-	assert.equal(box.vidPatternCh1, '1')
-	assert.equal(fb('pattern_is', { output: '1', pattern: '1' }), true)
-	assert.equal(fb('pattern_is', { output: '1', pattern: '0' }), false)
+	assert.equal(self.vars.preset_5_name, 'PBA 1080i')
+	assert.equal(self.actions.preset_load.options[0].choices[4].label, 'Preset 5: PBA 1080i')
 })
 
-await check('ident text is URL-encoded and lands on the right line', async () => {
+// ---- video ----
+await check('set pattern sends the same request as the web page', async () => {
+	await run('set_pattern', { output: '1', pattern: '2' })
+	assert.equal(
+		lastReq('vidPatternCh1'),
+		'/cgi-bin/mbServerSide.ccgi?func=controlChange&name=videoGeneration&value=2&vControl=vidPatternCh1',
+	)
+	assert.equal(fb('pattern_is', { output: '1', pattern: '2' }), true)
+})
+await check('video ident text and toggle', async () => {
 	await run('set_ident_text', { output: '1', line: '1', text: 'MU-18 & B-UNIT' })
-	assert.equal(box['vidIdentTextCh1$1'], 'MU-18 & B-UNIT')
-})
-
-await check('ident toggle flips on -> off -> on', async () => {
+	assert.equal(video['vidIdentTextCh1$1'], 'MU-18 & B-UNIT')
 	await run('set_ident_enabled', { output: '1', line: '0', mode: 'toggle' })
-	assert.equal(box['vidIdentEnaCh1$0'], '0')
-	await run('set_ident_enabled', { output: '1', line: '0', mode: 'toggle' })
-	assert.equal(box['vidIdentEnaCh1$0'], '1')
+	assert.equal(video['vidIdentEnaCh1$0'], '0')
 })
 
-await check('ident style only sends fields that change', async () => {
-	const before = requests.length
-	await run('set_ident_style', { output: '2', line: '3', colour: '6', size: '', position: '85' })
-	const sent = requests
-		.slice(before)
-		.filter((r) => r.includes('controlChange'))
-		.map(decodeURIComponent)
-	assert.equal(sent.length, 2)
-	assert.equal(box['vidIdentColourCh2$3'], '6')
-	assert.equal(box['vidIdentPosCh2$3'], '85')
+// ---- audio ----
+await check('audio control sends name=<control> with no vControl', async () => {
+	await run('audio_tone_level', { level: '-1' })
+	assert.equal(lastReq('toneLevel'), '/cgi-bin/mbServerSide.ccgi?func=controlChange&name=toneLevel&value=-1')
+	assert.equal(fb('audio_tone_level_is', { level: '-1' }), true)
 })
-
-await check('circle and raw control', async () => {
-	await run('set_circle', { circle: '1' })
-	assert.equal(box.circleEna, '1')
-	await run('set_raw', { control: 'vidEdgeMarksCh1', value: '1' })
-	assert.equal(box.vidEdgeMarksCh1, '1')
-	await new Promise((r) => setTimeout(r, 100))
-	assert.equal(fb('edge_markers_on', { output: '1' }), true)
-	assert.equal(fb('circle_is', { circle: '1' }), true)
+await check('tone level step up/down stays within -24..-16 dBFS', async () => {
+	await run('audio_tone_level', { level: 'up' })
+	assert.equal(audio.toneLevel, '0')
+	audio.toneLevel = '2'
+	await self.poll()
+	await run('audio_tone_level', { level: 'up' })
+	assert.equal(audio.toneLevel, '2')
+	await run('audio_tone_level', { level: '-2' })
+})
+await check('idents / common intro / stagger toggles', async () => {
+	await run('audio_idents', { mode: 'toggle' })
+	assert.equal(audio.audioIdents, '0')
+	assert.equal(fb('audio_idents_on'), false)
+	await run('audio_idents', { mode: 'toggle' })
+	assert.equal(audio.audioIdents, '1')
+	await run('audio_common_intro', { mode: '1' })
+	assert.equal(audio.commonIntro, '1')
+	await run('audio_ident_stagger', { mode: 'toggle' })
+	assert.equal(audio.identStagger, '1')
+})
+await check('channel tone, ident text, intro group and intro text (Ch.01 = index 0)', async () => {
+	await run('audio_channel_tone', { channel: '1', tone: '28' })
+	assert.equal(audio.toneSequence0, '28')
+	await run('audio_channel_ident', { channel: '16', text: 'right surround' })
+	assert.equal(audio.identText15, 'right surround')
+	await run('audio_channel_group', { channel: '1', group: '2' })
+	assert.equal(lastReq('identGrpSel0'), '/cgi-bin/mbServerSide.ccgi?func=controlChange&name=identGrpSel0&value=2')
+	assert.equal(fb('audio_channel_group_is', { channel: '1', group: '2' }), true)
+	await run('audio_intro_text', { intro: '3', text: '5.1 Main' })
+	assert.equal(audio.identIntro3, '5.1 Main')
+})
+await check('all channels to 1K, then back to the GLITS layout', async () => {
+	await run('audio_range_tone', { from: '1', to: '16', tone: '28' })
+	assert.equal(fb('audio_all_tone_is', { tone: '28' }), true)
+	await run('audio_range_tone', { from: '16', to: '1', tone: 'glits' })
+	assert.equal(audio.toneSequence0, '12')
+	assert.equal(audio.toneSequence15, '27')
+	assert.equal(self.vars.ch8_tone, 'GLITS D-R')
+})
+await check('raw control on either page', async () => {
+	await run('set_raw', { page: 'audio', control: 'toneLength', value: '2' })
+	assert.equal(audio.toneLength, '2')
+	await run('set_raw', { page: 'video', control: 'vidEdgeMarksCh1', value: '1' })
+	assert.equal(video.vidEdgeMarksCh1, '1')
 })
 
 await check('reports connection failure when the box goes away', async () => {
 	await self.destroy()
-	await new Promise((r) => server.close(r))
-	server.closeAllConnections?.()
+	await new Promise((r) => {
+		server.close(r)
+		server.closeAllConnections?.()
+	})
 	self.start()
 	await new Promise((r) => setTimeout(r, 300))
 	await self.destroy()

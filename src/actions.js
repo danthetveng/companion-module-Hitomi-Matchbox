@@ -8,10 +8,18 @@ import {
 	IDENT_SIZES,
 	IDENT_POSITIONS,
 	LOGOS,
+	CHANNELS,
+	INTRO_GROUPS,
+	TONES,
+	TONE_LEVELS,
+	TONE_LENGTHS,
+	GLITS_LAYOUT,
+	presetChoices,
 } from './choices.js'
 
 const outputOpt = { id: 'output', type: 'dropdown', label: 'Output', choices: OUTPUTS, default: '1' }
 const lineOpt = { id: 'line', type: 'dropdown', label: 'Ident line', choices: IDENT_LINES, default: '0' }
+const channelOpt = { id: 'channel', type: 'dropdown', label: 'Audio channel', choices: CHANNELS, default: '1' }
 const onOffToggle = {
 	id: 'mode',
 	type: 'dropdown',
@@ -21,16 +29,81 @@ const onOffToggle = {
 }
 const noChange = (choices) => [{ id: '', label: '(no change)' }, ...choices]
 
+// The box numbers audio channels from 0 (Ch.01 = 0)
+const ch = (channel) => Number(channel) - 1
+
 export function UpdateActions(self) {
 	// Works out On/Off/Toggle using the last state we read from the box
 	const resolveOnOff = (control, mode) => {
 		if (mode !== 'toggle') return mode
 		return self.state[control] === '1' ? '0' : '1'
 	}
+	const audioOnOff = (control, name) => ({
+		name,
+		options: [onOffToggle],
+		callback: async ({ options }) => {
+			await self.sendAudio(control, resolveOnOff(control, options.mode))
+		},
+	})
+	const presetSlotOpt = {
+		id: 'slot',
+		type: 'dropdown',
+		label: 'Preset',
+		choices: presetChoices(self.presetNames),
+		default: '0',
+	}
 
 	self.setActionDefinitions({
+		// ---------------- Presets ----------------
+		preset_load: {
+			name: 'Preset: recall',
+			description: 'Loads a stored preset. This changes the whole box (video and audio) at once.',
+			options: [presetSlotOpt],
+			callback: async ({ options }) => {
+				await self.run(`Recall preset ${Number(options.slot) + 1}`, (c) => c.loadPreset(options.slot))
+			},
+		},
+
+		preset_store: {
+			name: 'Preset: store current settings (overwrites)',
+			description: 'Saves how the box is set up right now into a preset slot, replacing what was there.',
+			options: [
+				presetSlotOpt,
+				{
+					id: 'confirm',
+					type: 'checkbox',
+					label: 'Yes, overwrite this preset when the button is pressed',
+					default: false,
+				},
+			],
+			callback: async ({ options }) => {
+				if (!options.confirm) {
+					self.log('warn', 'Preset store skipped: tick "Yes, overwrite" in the action to enable it')
+					return
+				}
+				await self.run(`Store preset ${Number(options.slot) + 1}`, (c) => c.storePreset(options.slot), {}, false)
+				self.poll(true)
+			},
+		},
+
+		preset_rename: {
+			name: 'Preset: rename',
+			options: [presetSlotOpt, { id: 'name', type: 'textinput', label: 'New name', default: '', useVariables: true }],
+			callback: async ({ options }) => {
+				const name = String(options.name ?? '')
+				await self.run(
+					`Rename preset ${Number(options.slot) + 1} to "${name}"`,
+					(c) => c.renamePreset(options.slot, name),
+					{ [`presetName$${options.slot}`]: name },
+					false,
+				)
+				self.poll(true)
+			},
+		},
+
+		// ---------------- Video ----------------
 		set_pattern: {
-			name: 'Set test pattern',
+			name: 'Video: set test pattern',
 			options: [outputOpt, { id: 'pattern', type: 'dropdown', label: 'Pattern', choices: PATTERNS, default: '0' }],
 			callback: async ({ options }) => {
 				await self.send(`vidPatternCh${options.output}`, options.pattern)
@@ -38,7 +111,7 @@ export function UpdateActions(self) {
 		},
 
 		set_ident_text: {
-			name: 'Set ident text',
+			name: 'Video: set ident text',
 			description: 'Changes the text on one ident line (variables allowed)',
 			options: [outputOpt, lineOpt, { id: 'text', type: 'textinput', label: 'Text', default: '', useVariables: true }],
 			callback: async ({ options }) => {
@@ -47,7 +120,7 @@ export function UpdateActions(self) {
 		},
 
 		set_ident_enabled: {
-			name: 'Ident line on/off',
+			name: 'Video: ident line on/off',
 			options: [outputOpt, lineOpt, onOffToggle],
 			callback: async ({ options }) => {
 				const control = `vidIdentEnaCh${options.output}$${options.line}`
@@ -56,7 +129,7 @@ export function UpdateActions(self) {
 		},
 
 		set_ident_style: {
-			name: 'Set ident line style',
+			name: 'Video: set ident line style',
 			description: 'Leave any field on "(no change)" to keep it as it is',
 			options: [
 				outputOpt,
@@ -75,7 +148,7 @@ export function UpdateActions(self) {
 		},
 
 		set_edge_markers: {
-			name: 'Edge markers on/off',
+			name: 'Video: edge markers on/off',
 			options: [outputOpt, onOffToggle],
 			callback: async ({ options }) => {
 				const control = `vidEdgeMarksCh${options.output}`
@@ -84,7 +157,7 @@ export function UpdateActions(self) {
 		},
 
 		set_logo: {
-			name: 'Set logo',
+			name: 'Video: set logo',
 			options: [outputOpt, { id: 'logo', type: 'dropdown', label: 'Logo', choices: LOGOS, default: '0' }],
 			callback: async ({ options }) => {
 				await self.send(`vidImageFileCh${options.output}`, options.logo)
@@ -92,23 +165,137 @@ export function UpdateActions(self) {
 		},
 
 		set_circle: {
-			name: 'Set circle (BLITS / GLITS)',
+			name: 'Video: set circle (BLITS / GLITS)',
 			options: [{ id: 'circle', type: 'dropdown', label: 'Circle', choices: CIRCLE, default: '0' }],
 			callback: async ({ options }) => {
 				await self.send('circleEna', options.circle)
 			},
 		},
 
+		// ---------------- Audio: global ----------------
+		audio_idents: audioOnOff('audioIdents', 'Audio: idents on/off'),
+		audio_common_intro: audioOnOff('commonIntro', 'Audio: common intro on/off'),
+		audio_ident_stagger: audioOnOff('identStagger', 'Audio: ident stagger on/off'),
+
+		audio_tone_level: {
+			name: 'Audio: set tone level',
+			options: [
+				{
+					id: 'level',
+					type: 'dropdown',
+					label: 'Level',
+					choices: [...TONE_LEVELS, { id: 'up', label: 'Step up (+1 dB)' }, { id: 'down', label: 'Step down (-1 dB)' }],
+					default: '-2',
+				},
+			],
+			callback: async ({ options }) => {
+				let level = options.level
+				if (level === 'up' || level === 'down') {
+					const now = Number(self.state.toneLevel ?? -2)
+					level = String(Math.min(2, Math.max(-6, now + (level === 'up' ? 1 : -1))))
+				}
+				await self.sendAudio('toneLevel', level)
+			},
+		},
+
+		audio_tone_length: {
+			name: 'Audio: set tone length',
+			options: [{ id: 'length', type: 'dropdown', label: 'Length', choices: TONE_LENGTHS, default: '4' }],
+			callback: async ({ options }) => {
+				await self.sendAudio('toneLength', options.length)
+			},
+		},
+
+		// ---------------- Audio: per channel ----------------
+		audio_channel_tone: {
+			name: 'Audio: set channel tone',
+			options: [channelOpt, { id: 'tone', type: 'dropdown', label: 'Tone', choices: TONES, default: '28' }],
+			callback: async ({ options }) => {
+				await self.sendAudio(`toneSequence${ch(options.channel)}`, options.tone)
+			},
+		},
+
+		audio_range_tone: {
+			name: 'Audio: set tone on a range of channels',
+			description:
+				'For example all 16 channels to CONT 1K or Silence. "GLITS layout" puts back ch1 GLITS A-L ... ch16 GLITS H-R.',
+			options: [
+				{ id: 'from', type: 'dropdown', label: 'From channel', choices: CHANNELS, default: '1' },
+				{ id: 'to', type: 'dropdown', label: 'To channel', choices: CHANNELS, default: '16' },
+				{
+					id: 'tone',
+					type: 'dropdown',
+					label: 'Tone',
+					choices: [{ id: 'glits', label: 'GLITS layout (A-L ... H-R)' }, ...TONES],
+					default: '28',
+				},
+			],
+			callback: async ({ options }) => {
+				const from = Math.min(Number(options.from), Number(options.to))
+				const to = Math.max(Number(options.from), Number(options.to))
+				for (let c = from; c <= to; c++) {
+					const tone = options.tone === 'glits' ? GLITS_LAYOUT[c - 1] : options.tone
+					await self.sendAudio(`toneSequence${c - 1}`, tone, false)
+				}
+				self.poll()
+			},
+		},
+
+		audio_channel_ident: {
+			name: 'Audio: set channel ident text',
+			options: [channelOpt, { id: 'text', type: 'textinput', label: 'Ident', default: '', useVariables: true }],
+			callback: async ({ options }) => {
+				await self.sendAudio(`identText${ch(options.channel)}`, options.text ?? '')
+			},
+		},
+
+		audio_channel_group: {
+			name: 'Audio: set channel intro group',
+			description: 'Which intro (1-4) a channel belongs to (the 1 2 3 4 buttons on the Audio page)',
+			options: [
+				channelOpt,
+				{ id: 'group', type: 'dropdown', label: 'Intro group', choices: INTRO_GROUPS, default: '1' },
+			],
+			callback: async ({ options }) => {
+				await self.sendAudio(`identGrpSel${ch(options.channel)}`, options.group)
+			},
+		},
+
+		audio_intro_text: {
+			name: 'Audio: set intro text',
+			options: [
+				{ id: 'intro', type: 'dropdown', label: 'Intro', choices: INTRO_GROUPS, default: '1' },
+				{ id: 'text', type: 'textinput', label: 'Text', default: '', useVariables: true },
+			],
+			callback: async ({ options }) => {
+				await self.sendAudio(`identIntro${options.intro}`, options.text ?? '')
+			},
+		},
+
+		// ---------------- Advanced ----------------
 		set_raw: {
 			name: 'Advanced: set any control',
-			description: 'Send a raw control name and value (names come from the MatchBox web page, e.g. vidPatternCh1)',
+			description:
+				'Video controls (e.g. vidPatternCh1) go with "Video page"; Audio controls (e.g. toneLevel) go with "Audio page". Names come from the MatchBox web page.',
 			options: [
-				{ id: 'control', type: 'textinput', label: 'Control name (vControl)', default: 'vidPatternCh1' },
+				{
+					id: 'page',
+					type: 'dropdown',
+					label: 'Page',
+					choices: [
+						{ id: 'video', label: 'Video page' },
+						{ id: 'audio', label: 'Audio page' },
+					],
+					default: 'video',
+				},
+				{ id: 'control', type: 'textinput', label: 'Control name', default: 'vidPatternCh1' },
 				{ id: 'value', type: 'textinput', label: 'Value', default: '0', useVariables: true },
 			],
 			callback: async ({ options }) => {
-				if (!options.control) return
-				await self.send(String(options.control).trim(), options.value ?? '')
+				const control = String(options.control ?? '').trim()
+				if (!control) return
+				if (options.page === 'audio') await self.sendAudio(control, options.value ?? '')
+				else await self.send(control, options.value ?? '')
 			},
 		},
 	})

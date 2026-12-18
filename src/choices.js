@@ -121,3 +121,79 @@ export function labelFor(choices, value) {
 	if (value === undefined) return ''
 	return choices.find((c) => c.id === String(value))?.label ?? String(value)
 }
+
+// ---- Audio page ----
+
+export const CHANNELS = Array.from({ length: 16 }, (_, i) => ({
+	id: String(i + 1),
+	label: `Ch ${String(i + 1).padStart(2, '0')}`,
+}))
+
+export const INTRO_GROUPS = [1, 2, 3, 4].map((n) => ({ id: String(n), label: `Intro ${n}` }))
+
+export const TONES = list([
+	[0, 'BLITS1-L'],
+	[1, 'BLITS1-R'],
+	[2, 'BLITS1-C'],
+	[3, 'BLITS1-LFE'],
+	[4, 'BLITS1-Ls'],
+	[5, 'BLITS1-Rs'],
+	[6, 'BLITS2-L'],
+	[7, 'BLITS2-R'],
+	[8, 'BLITS2-C'],
+	[9, 'BLITS2-LFE'],
+	[10, 'BLITS2-Ls'],
+	[11, 'BLITS2-Rs'],
+	[12, 'GLITS A-L'],
+	[13, 'GLITS A-R'],
+	[14, 'GLITS B-L'],
+	[15, 'GLITS B-R'],
+	[16, 'GLITS C-L'],
+	[17, 'GLITS C-R'],
+	[18, 'GLITS D-L'],
+	[19, 'GLITS D-R'],
+	[20, 'GLITS E-L'],
+	[21, 'GLITS E-R'],
+	[22, 'GLITS F-L'],
+	[23, 'GLITS F-R'],
+	[24, 'GLITS G-L'],
+	[25, 'GLITS G-R'],
+	[26, 'GLITS H-L'],
+	[27, 'GLITS H-R'],
+	[28, 'CONT 1K'],
+	[29, 'Silence'],
+])
+
+export const TONE_LEVELS = list([
+	[2, '-16 dBFS'],
+	[1, '-17 dBFS'],
+	[0, '-18 dBFS'],
+	[-1, '-19 dBFS'],
+	[-2, '-20 dBFS'],
+	[-3, '-21 dBFS'],
+	[-4, '-22 dBFS'],
+	[-5, '-23 dBFS'],
+	[-6, '-24 dBFS'],
+])
+
+export const TONE_LENGTHS = list([
+	[1, '12s'],
+	[2, '24s'],
+	[3, '36s'],
+	[4, '48s'],
+])
+
+// The 16-channel layout the box had on MU-18 (Dec 2026): ch1 GLITS A-L ... ch16 GLITS H-R
+export const GLITS_LAYOUT = Array.from({ length: 16 }, (_, i) => String(12 + i))
+
+// ---- Presets page ----
+
+export const PRESET_SLOTS = 8
+
+/** Dropdown of preset slots, using the names stored on the box when we have them */
+export function presetChoices(names = {}) {
+	return Array.from({ length: PRESET_SLOTS }, (_, i) => {
+		const name = names[i]
+		return { id: String(i), label: name ? `Preset ${i + 1}: ${name}` : `Preset ${i + 1}` }
+	})
+}

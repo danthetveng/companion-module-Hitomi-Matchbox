@@ -4,7 +4,7 @@
 	"id": "hitomi-matchbox",
 	"name": "hitomi-matchbox",
 	"shortname": "MatchBox",
-	"description": "Control the Hitomi MatchBox test signal generator (patterns, idents, logos, BLITS/GLITS) over its web API",
+	"description": "Control the Hitomi MatchBox generator: presets, test patterns, idents, logos, BLITS/GLITS audio tones and levels",
 	"version": "0.0.0",
 	"license": "MIT",
 	"repository": "git+https://github.com/danthetveng/companion-module-hitomi-matchbox.git",
@@ -23,5 +23,5 @@
 	"legacyIds": [],
 	"manufacturer": "Hitomi Broadcast",
 	"products": ["MatchBox"],
-	"keywords": ["test signal", "generator", "lip sync", "bars", "ident"]
+	"keywords": ["test signal", "generator", "lip sync", "bars", "tone", "GLITS", "BLITS", "ident"]
 }
